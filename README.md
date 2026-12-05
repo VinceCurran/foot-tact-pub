@@ -1,6 +1,6 @@
 # Foot Tact
 
-A turn-based tactical 5-a-side football game for Android, in the spirit of Door Kickers.
+A turn-based tactical football game for Android, iPhone and the web, in the spirit of Door Kickers.
 
 Draw a route for each of your five players, then watch both teams' plans play out at the same time.
 On the ball you dribble, pass or shoot. Off the ball you run, mark, tackle anyone who comes close
@@ -15,6 +15,21 @@ their own phone by sending move files over WhatsApp.
 **[Download the latest Foot Tact APK](https://github.com/VinceCurran/foot-tact-pub/releases/latest/download/FootTact.apk)**
 
 Older builds and change notes are on the [releases page](https://github.com/VinceCurran/foot-tact-pub/releases).
+
+## iPhone, iPad and computers: play in the browser
+
+**[Play Foot Tact in your browser](https://vincecurran.github.io/foot-tact-pub/)** — nothing to install.
+
+- **iPhone:** open the link in Safari and turn the phone sideways. To get an app icon, tap the
+  **Share** button, then **Add to Home Screen**. It then opens full screen like an app.
+  Needs **iOS 18.2 or newer** (Settings > General > Software Update).
+- **Android or a computer:** works in an up-to-date Chrome, Edge, Firefox or Safari too.
+- The web version updates itself; reopen it to get the latest build.
+- Teams and remote matches are saved in that browser. On iPhone, a home-screen icon and Safari keep
+  separate saves, so stick to one.
+- **Remote matches with the web version:** "Send" opens the share sheet, so pick WhatsApp. To open a
+  move a friend sent you, tap the file in WhatsApp, share it, choose **Save to Files**, then in Foot Tact
+  tap **Open a move file**. The web version and the Android app can play each other.
 
 ## How to install (Android)
 
@@ -44,7 +59,7 @@ If you ever see **"App not installed"**, uninstall Foot Tact and install the new
 ## Playing a friend on two phones
 
 Remote matches work by sending a small move file back and forth (WhatsApp is easiest).
-**Both phones need to be on the same version** of Foot Tact, so update together before starting
+**Both phones need to be on the same version** of Foot Tact (the web version is always the latest), so update together before starting
 a match. You can see the version in your phone's **Settings > Apps > Foot Tact**.
 
 ## Feedback
