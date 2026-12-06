@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Foot Tact</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="Turn-based tactical football. Plan every run, pass and tackle.">
+  <meta name="theme-color" content="#121212">
+  <!-- Add to Home Screen on iPhone: opens full screen like an app. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Foot Tact">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #121212; color: #eee;
+      font-family: -apple-system, system-ui, Roboto, sans-serif;
+      overscroll-behavior: none; touch-action: none;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Keep clear of the notch and home bar when the phone is sideways. */
+    #game {
+      position: fixed;
+      top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom);
+      left: env(safe-area-inset-left); right: env(safe-area-inset-right);
+    }
+    #game canvas { touch-action: none; outline: none; }
+    .overlay {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center;
+      background: #121212; padding: 24px; box-sizing: border-box; z-index: 10;
+    }
+    .overlay h1 { font-size: 26px; margin: 12px 0 6px; }
+    .overlay p { color: #bbb; max-width: 440px; line-height: 1.4; margin: 6px 0; }
+    .overlay img { width: 72px; height: 72px; border-radius: 16px; }
+    #rotate { display: none; }
+    /* The game is laid out for a sideways phone. */
+    @media (orientation: portrait) and (max-width: 760px) {
+      #rotate { display: flex; z-index: 20; }
+    }
+    #error { display: none; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="loading" class="overlay">
+    <img src="icon-180.png" alt="">
+    <h1>Foot Tact</h1>
+    <p id="loading-text">Loading…</p>
+  </div>
+  <div id="rotate" class="overlay">
+    <img src="icon-180.png" alt="">
+    <h1>Turn your phone sideways</h1>
+    <p>Foot Tact plays in landscape. If it doesn't turn, check that rotation lock is off.</p>
+  </div>
+  <div id="error" class="overlay">
+    <img src="icon-180.png" alt="">
+    <h1>Foot Tact couldn't start</h1>
+    <p>This browser is too old for the web version. On iPhone it needs iOS 18.2 or newer (Settings, General, Software Update). On a computer, use an up-to-date Chrome, Edge, Firefox or Safari.</p>
+    <p id="error-detail" style="font-size:12px;color:#777"></p>
+  </div>
+  <script>
+    // Online play's Firebase project: filled in by CI from the repo's Actions variables.
+    window.FootTactConfig = { apiKey: "AIzaSyD63-24Gf5FN9uUea0Y0nzgTWxR2RtPoaU", dbUrl: "https://foot-tact-default-rtdb.europe-west1.firebasedatabase.app" };
+    if (window.FootTactConfig.apiKey.charAt(0) === '%') window.FootTactConfig = {};
+  </script>
+  <script>
+    // Browser helpers called from the Kotlin code (WebPlatform.kt).
+    (function () {
+      var started = false;
+      function showError(detail) {
+        if (started) return;
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('error').style.display = 'flex';
+        if (detail) document.getElementById('error-detail').textContent = String(detail).slice(0, 200);
+      }
+      if (typeof WebAssembly !== 'object') showError('No WebAssembly');
+      window.addEventListener('error', function (e) { showError(e.message); });
+      window.addEventListener('unhandledrejection', function (e) { showError(e.reason && (e.reason.message || e.reason)); });
+      setTimeout(function () {
+        if (!started) document.getElementById('loading-text').textContent = 'Still loading… a slow connection can take a minute the first time.';
+      }, 15000);
+
+      // Stop Safari zooming or scrolling the page; pinch zoom is handled by the game itself.
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (t) {
+        document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false });
+      });
+      document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+      // Sound: Web Audio. iPhones only allow it after a tap, so the first touch unlocks it.
+      var AC = window.AudioContext || window.webkitAudioContext;
+      var ctx = null;
+      try { ctx = AC ? new AC() : null; } catch (e) { ctx = null; }
+      var buffers = {};
+      function unlock() {
+        if (!ctx) return;
+        if (ctx.state !== 'running') ctx.resume();
+        try {
+          var b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
+          s.buffer = b; s.connect(ctx.destination); s.start(0);
+        } catch (e) {}
+      }
+      ['pointerdown', 'touchend', 'keydown'].forEach(function (t) {
+        document.addEventListener(t, unlock, { capture: true });
+      });
+
+      function store() { try { return window.localStorage; } catch (e) { return null; } }
+      var memory = {};
+
+      function download(name, blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = name; a.style.display = 'none';
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+      }
+
+      // A small toast instead of alert(), which would block the game.
+      function alertLite(msg) {
+        var d = document.createElement('div');
+        d.textContent = msg;
+        d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:80%;' +
+          'background:#333;color:#fff;padding:10px 14px;border-radius:8px;font-size:14px;z-index:30;' +
+          'white-space:pre-wrap;user-select:text;-webkit-user-select:text';
+        document.body.appendChild(d);
+        setTimeout(function () { d.remove(); }, 6000);
+      }
+
+      window.FootTactWeb = {
+        started: function () {
+          started = true;
+          document.getElementById('loading').style.display = 'none';
+        },
+        get: function (k) { var s = store(); var v = s ? s.getItem(k) : memory[k]; return v === undefined ? null : v; },
+        set: function (k, v) { var s = store(); try { if (s) s.setItem(k, v); else memory[k] = v; } catch (e) { memory[k] = v; } },
+        remove: function (k) { var s = store(); if (s) s.removeItem(k); delete memory[k]; },
+        keys: function (prefix) {
+          var s = store(), out = [];
+          if (s) for (var i = 0; i < s.length; i++) { var k = s.key(i); if (k && k.indexOf(prefix) === 0) out.push(k); }
+          for (var m in memory) if (m.indexOf(prefix) === 0 && out.indexOf(m) < 0) out.push(m);
+          return out.join('\n');
+        },
+        loadSound: function (name, b64) {
+          if (!ctx) return;
+          var bin = atob(b64), bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          try {
+            var p = ctx.decodeAudioData(bytes.buffer, function (buf) { buffers[name] = buf; }, function () {});
+            if (p && p.catch) p.catch(function () {});
+          } catch (e) {}
+        },
+        playSound: function (name, volume) {
+          if (!ctx || !buffers[name]) return;
+          if (ctx.state !== 'running') ctx.resume();
+          var src = ctx.createBufferSource(), gain = ctx.createGain();
+          src.buffer = buffers[name]; gain.gain.value = volume;
+          src.connect(gain); gain.connect(ctx.destination); src.start(0);
+        },
+        // Sends a move file through the share sheet (WhatsApp etc.), or downloads it where that isn't possible.
+        shareFile: function (name, contents, message) {
+          var type = 'application/octet-stream';
+          var blob = new Blob([contents], { type: type });
+          var file = null;
+          try { file = new File([blob], name, { type: type }); } catch (e) {}
+          if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+            // Files only: with text too, some chat apps on iPhone drop the file.
+            navigator.share({ files: [file] }).catch(function (err) {
+              if (!err || err.name !== 'AbortError') download(name, blob);
+            });
+          } else {
+            download(name, blob);
+          }
+        },
+        // Online play: resolves to "<status>\n<body>", rejects only when the server can't be reached.
+        fetch: function (method, url, body, contentType) {
+          var opts = { method: method, cache: 'no-store' };
+          if (body !== null && body !== undefined) { opts.body = body; opts.headers = { 'Content-Type': contentType }; }
+          return window.fetch(url, opts).then(function (r) {
+            return r.text().then(function (t) { return r.status + '\n' + t; });
+          });
+        },
+        // Shares a match link: share sheet where there is one, otherwise copies it.
+        shareText: function (text) {
+          if (navigator.share) {
+            navigator.share({ text: text }).catch(function () {});
+          } else if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).then(function () {
+              alertLite('Invite copied. Paste it into a message to your friend.');
+            }, function () { alertLite(text); });
+          } else {
+            alertLite(text);
+          }
+        },
+        // Opens the file picker; on iPhone that's the Files app ("Save to Files" from WhatsApp first).
+        pickFile: function (onText, onError) {
+          var input = document.createElement('input');
+          input.type = 'file';
+          input.style.display = 'none';
+          document.body.appendChild(input);
+          input.addEventListener('change', function () {
+            var f = input.files && input.files[0];
+            input.remove();
+            if (!f) return;
+            if (f.size > 2 * 1024 * 1024) { onError("That file is too big to be a Foot Tact move."); return; }
+            f.text().then(function (t) { onText(t); }, function () { onError("Couldn't read that file."); });
+          });
+          input.click();
+        }
+      };
+    })();
+  </script>
+  <script src="foottact.js?v=49"></script>
+</body>
+</html>
